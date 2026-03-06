@@ -1,0 +1,245 @@
+
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>减脂追踪</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body{font-family:Arial,Helvetica,sans-serif;background:#f4f6f8;margin:0;padding:20px}
+.container{max-width:720px;margin:auto;background:white;padding:20px;border-radius:16px;box-shadow:0 6px 18px rgba(0,0,0,0.08)}
+h1{text-align:center}
+h2{margin-top:28px}
+input{width:100%;padding:10px;margin:6px 0;border-radius:8px;border:1px solid #ccc}
+button{width:100%;padding:12px;margin-top:10px;border:none;border-radius:10px;background:#4CAF50;color:white;font-size:16px;cursor:pointer}
+.section{margin-top:20px}
+.card{background:#f2f7f2;padding:12px;border-radius:10px;margin-top:10px}
+canvas{margin-top:18px}
+.foodRow{display:flex;gap:8px;margin-top:6px}
+.foodRow input{flex:1}
+small{color:#666}
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>减脂追踪工具</h1>
+<small>数据自动保存在本设备浏览器</small>
+
+<div class="section">
+<h2>今日体重</h2>
+<input id="weight" type="number" placeholder="输入体重 (斤)" />
+</div>
+
+<div class="section">
+<h2>今日食物记录</h2>
+
+<div class="foodRow">
+<input id="protein" type="number" placeholder="蛋白(g)">
+<input id="carbs" type="number" placeholder="碳水(g)">
+<input id="fat" type="number" placeholder="脂肪(g)">
+</div>
+
+<button onclick="addFood()">添加食物</button>
+
+<div id="foodList"></div>
+
+<div class="card" id="macroSummary" style="display:none"></div>
+
+<button onclick="saveDay()">保存今天记录</button>
+
+</div>
+
+<div class="section">
+<h2>体重变化</h2>
+<canvas id="weightChart"></canvas>
+</div>
+
+<div class="section">
+<h2>周 / 月平均体重</h2>
+<canvas id="avgChart"></canvas>
+</div>
+
+<div class="section">
+<h2>减脂预测</h2>
+<div id="prediction" class="card"></div>
+</div>
+
+</div>
+
+<script>
+const GOAL_WEIGHT = 90
+
+let todayFoods=[]
+
+function getToday(){
+const d=new Date()
+return d.toISOString().split('T')[0]
+}
+
+function loadData(){
+return JSON.parse(localStorage.getItem('dietData')||"{}")
+}
+
+function saveData(data){
+localStorage.setItem('dietData',JSON.stringify(data))
+}
+
+function addFood(){
+const p=parseFloat(document.getElementById('protein').value)||0
+const c=parseFloat(document.getElementById('carbs').value)||0
+const f=parseFloat(document.getElementById('fat').value)||0
+
+const cal=p*4+c*4+f*9
+
+const item={protein:p,carbs:c,fat:f,cal:cal}
+
+todayFoods.push(item)
+
+renderFoods()
+
+}
+
+function renderFoods(){
+const list=document.getElementById('foodList')
+list.innerHTML=""
+
+let tp=0,tc=0,tf=0,cal=0
+
+todayFoods.forEach((f,i)=>{
+const div=document.createElement('div')
+div.className="card"
+div.innerHTML=`食物 ${i+1} | 蛋白 ${f.protein}g 碳水 ${f.carbs}g 脂肪 ${f.fat}g 热量 ${f.cal}`
+list.appendChild(div)
+
+tp+=f.protein
+tc+=f.carbs
+tf+=f.fat
+cal+=f.cal
+})
+
+const sum=document.getElementById('macroSummary')
+sum.style.display='block'
+
+sum.innerHTML=`
+今日合计：<br>
+热量 ${cal.toFixed(0)} kcal<br>
+蛋白 ${tp} g<br>
+碳水 ${tc} g<br>
+脂肪 ${tf} g
+`
+}
+
+function saveDay(){
+const weight=parseFloat(document.getElementById('weight').value)||0
+
+let tp=0,tc=0,tf=0,cal=0
+
+todayFoods.forEach(f=>{
+tp+=f.protein
+ tc+=f.carbs
+ tf+=f.fat
+ cal+=f.cal
+})
+
+const data=loadData()
+
+const today=getToday()
+
+data[today]={weight:weight,protein:tp,carbs:tc,fat:tf,calories:cal}
+
+saveData(data)
+
+todayFoods=[]
+renderFoods()
+
+renderCharts()
+renderPrediction()
+
+}
+
+function renderCharts(){
+const data=loadData()
+
+const dates=Object.keys(data).sort()
+
+const weights=dates.map(d=>data[d].weight)
+
+const ctx=document.getElementById('weightChart').getContext('2d')
+
+if(window.weightChart)window.weightChart.destroy()
+
+window.weightChart=new Chart(ctx,{type:'line',data:{labels:dates,datasets:[{label:'体重(斤)',data:weights,tension:0.3}]}})
+
+// weekly avg
+let weekMap={}
+
+ dates.forEach(d=>{
+ const w=new Date(d)
+ const key=w.getFullYear()+"-W"+Math.ceil((w.getDate())/7)
+
+ if(!weekMap[key])weekMap[key]=[]
+
+ weekMap[key].push(data[d].weight)
+ })
+
+const weekLabels=[]
+const weekAvg=[]
+
+for(const k in weekMap){
+weekLabels.push(k)
+const arr=weekMap[k]
+weekAvg.push(arr.reduce((a,b)=>a+b)/arr.length)
+}
+
+const ctx2=document.getElementById('avgChart').getContext('2d')
+
+if(window.avgChart)window.avgChart.destroy()
+
+window.avgChart=new Chart(ctx2,{type:'line',data:{labels:weekLabels,datasets:[{label:'周平均体重',data:weekAvg,tension:0.3}]}})
+
+}
+
+function renderPrediction(){
+const data=loadData()
+const dates=Object.keys(data).sort()
+
+if(dates.length<2)return
+
+const weights=dates.map(d=>data[d].weight)
+
+const start=weights[0]
+const end=weights[weights.length-1]
+
+const loss=start-end
+
+const days=dates.length
+
+const rate=loss/days
+
+let remain=end-GOAL_WEIGHT
+
+if(rate<=0)return
+
+const daysNeed=remain/rate
+
+const goalDate=new Date()
+ goalDate.setDate(goalDate.getDate()+daysNeed)
+
+const box=document.getElementById('prediction')
+
+box.innerHTML=`
+当前平均下降速度：${rate.toFixed(2)} 斤/天<br>
+预计达到 ${GOAL_WEIGHT} 斤时间：<br>
+<b>${goalDate.toLocaleDateString()}</b>
+`
+}
+
+renderCharts()
+renderPrediction()
+
+</script>
+
+</body>
+</html>
